@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+<meta charset="UTF-8">
+<title>بازی پرنده</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    background: #222;
+    font-family: Tahoma, Arial, sans-serif;
+    flex-direction: column;
+  }
+  #gameCanvas {
+    background: linear-gradient(#70c5ce, #b3e5ec);
+    border: 4px solid #333;
+    border-radius: 8px;
+    display: block;
+  }
+  #info {
+    color: white;
+    margin-bottom: 10px;
+    font-size: 18px;
+  }
+  #overlay {
+    position: absolute;
+    color: white;
+    text-align: center;
+    font-size: 22px;
+    text-shadow: 1px 1px 3px black;
+    pointer-events: none;
+  }
+  .wrap { position: relative; }
+</style>
+</head>
+<body>
+
+<div id="info">امتیاز: <span id="score">0</span> | بهترین امتیاز: <span id="best">0</span></div>
+<div class="wrap">
+  <canvas id="gameCanvas" width="400" height="600"></canvas>
+  <div id="overlay"></div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const bestEl = document.getElementById('best');
+const overlay = document.getElementById('overlay');
+
+const W = canvas.width;
+const H = canvas.height;
+
+let bestScore = Number(localStorage.getItem('flappyBest') || 0);
+bestEl.textContent = bestScore;
+
+// حالت‌های بازی: 'ready', 'playing', 'over'
+let state = 'ready';
+
+const bird = {
+  x: 80,
+  y: H / 2,
+  radius: 14,
+  velocity: 0,
+  gravity: 0.5,
+  jumpPower: -8
+};
+
+const pipe = {
+  width: 60,
+  gap: 150,
+  speed: 3,
+  list: []
+};
+
+let frame = 0;
+let score = 0;
+
+function resetGame() {
+  bird.y = H / 2;
+  bird.velocity = 0;
+  pipe.list = [];
+  frame = 0;
+  score = 0;
+  scoreEl.textContent = score;
+  state = 'ready';
+  overlay.innerHTML = 'برای شروع کلیک کنید یا کلید Space را بزنید<br>پرش: کلیک یا Space';
+}
+
+function flap() {
+  if (state === 'ready') {
+    state = 'playing';
+    overlay.innerHTML = '';
+  }
+  if (state === 'playing') {
+    bird.velocity = bird.jumpPower;
+  }
+  if (state === 'over') {
+    resetGame();
+  }
+}
+
+function spawnPipe() {
+  const minTop = 50;
+  const maxTop = H - pipe.gap - 50;
+  const topHeight = Math.floor(Math.random() * (maxTop - minTop)) + minTop;
+  pipe.list.push({
+    x: W,
+    top: topHeight,
+    bottom: topHeight + pipe.gap,
+    passed: false
+  });
+}
+
+function update() {
+  if (state !== 'playing') return;
+
+  bird.velocity += bird.gravity;
+  bird.y += bird.velocity;
+
+  // برخورد با کف یا سقف
+  if (bird.y + bird.radius > H || bird.y - bird.radius < 0) {
+    endGame();
+  }
+
+  frame++;
+  if (frame % 90 === 0) {
+    spawnPipe();
+  }
+
+  pipe.list.forEach(p => {
+    p.x -= pipe.speed;
+
+    // برخورد با لوله‌ها
+    if (
+      bird.x + bird.radius > p.x &&
+      bird.x - bird.radius < p.x + pipe.width &&
+      (bird.y - bird.radius < p.top || bird.y + bird.radius > p.bottom)
+    ) {
+      endGame();
+    }
+
+    // امتیاز
+    if (!p.passed && p.x + pipe.width < bird.x) {
+      p.passed = true;
+      score++;
+      scoreEl.textContent = score;
+    }
+  });
+
+  pipe.list = pipe.list.filter(p => p.x + pipe.width > 0);
+}
+
+function endGame() {
+  state = 'over';
+  if (score > bestScore) {
+    bestScore = score;
+    localStorage.setItem('flappyBest', bestScore);
+    bestEl.textContent = bestScore;
+  }
+  overlay.innerHTML = `باختی! امتیاز: ${score}<br>برای شروع دوباره کلیک کنید`;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // پس‌زمینه
+  ctx.fillStyle = '#70c5ce';
+  ctx.fillRect(0, 0, W, H);
+
+  // لوله‌ها
+  ctx.fillStyle = '#4CAF50';
+  pipe.list.forEach(p => {
+    ctx.fillRect(p.x, 0, pipe.width, p.top);
+    ctx.fillRect(p.x, p.bottom, pipe.width, H - p.bottom);
+    // لبه لوله
+    ctx.fillStyle = '#3d8b40';
+    ctx.fillRect(p.x - 3, p.top - 15, pipe.width + 6, 15);
+    ctx.fillRect(p.x - 3, p.bottom, pipe.width + 6, 15);
+    ctx.fillStyle = '#4CAF50';
+  });
+
+  // پرنده
+  ctx.save();
+  ctx.translate(bird.x, bird.y);
+  const angle = Math.min(Math.max(bird.velocity / 10, -0.5), 0.7);
+  ctx.rotate(angle);
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath();
+  ctx.arc(0, 0, bird.radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#c9a600';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // چشم
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.arc(5, -4, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  // منقار
+  ctx.fillStyle = '#ff8c00';
+  ctx.beginPath();
+  ctx.moveTo(bird.radius - 2, 0);
+  ctx.lineTo(bird.radius + 8, -3);
+  ctx.lineTo(bird.radius + 8, 3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // زمین
+  ctx.fillStyle = '#ded895';
+  ctx.fillRect(0, H - 20, W, 20);
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// کنترل‌ها
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    flap();
+  }
+});
+canvas.addEventListener('mousedown', flap);
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  flap();
+});
+
+resetGame();
+loop();
+</script>
+
+</body>
+</html>
